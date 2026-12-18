@@ -1,0 +1,24 @@
+# {{ ansible_managed }}
+# See pf.conf(5) and /etc/examples/pf.conf
+
+tcp_in = "{ {{ pf_allowed_tcp_ports | join(', ') }} }"
+
+set skip on lo
+set block-policy return
+
+# Normalize incoming packets
+match in all scrub (no-df random-id max-mss 1440)
+
+# Default: block everything inbound, allow everything outbound
+block in log all
+pass out all
+
+# Port build user does not need network
+block return out log proto { tcp udp } user _pbuild
+
+# ICMP (ping, path MTU discovery) and ICMPv6 (required for IPv6 to work)
+pass in inet proto icmp icmp-type { echoreq unreach }
+pass in inet6 proto icmp6
+
+# Allowed inbound TCP services
+pass in proto tcp to port $tcp_in

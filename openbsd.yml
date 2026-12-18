@@ -1,0 +1,103 @@
+---
+- name: Bootstrap Python (required by Ansible)
+  hosts: openbsd
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Install python3 if missing
+      ansible.builtin.raw: test -x /usr/local/bin/python3 || pkg_add python%3
+      register: py
+      changed_when: "'python' in py.stdout"
+
+- name: OpenBSD configuration
+  hosts: openbsd
+  become: true
+  vars:
+    pf_allowed_tcp_ports: [22]
+  tasks:
+    - name: Require target_user (pass it with -e target_user=<name>)
+      ansible.builtin.assert:
+        that:
+          - target_user is defined
+          - target_user | length > 0
+        fail_msg: "target_user is required: run with -e target_user=<name>"
+
+    - name: Check that {{ target_user }} has an authorized SSH key (avoid lockout)
+      ansible.builtin.stat:
+        path: "/home/{{ target_user }}/.ssh/authorized_keys"
+      register: authkeys
+
+    - name: Abort if no key is present
+      ansible.builtin.assert:
+        that: authkeys.stat.exists and authkeys.stat.size > 0
+        fail_msg: "No key in ~{{ target_user }}/.ssh/authorized_keys: aborting to avoid losing access."
+
+    - name: Harden sshd_config (key-only authentication)
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?\\s*{{ item.key }}\\s"
+        line: "{{ item.key }} {{ item.value }}"
+        validate: /usr/sbin/sshd -t -f %s
+      loop:
+        - { key: PasswordAuthentication, value: "no" }
+        - { key: KbdInteractiveAuthentication, value: "no" }
+        - { key: PubkeyAuthentication, value: "yes" }
+        - { key: PermitRootLogin, value: "no" }
+      notify: Reload sshd
+
+    - name: Install bash, vim and git
+      community.general.openbsd_pkg:
+        name:
+          - bash
+          - vim--
+          - git
+        state: present
+
+    - name: Add bash to /etc/shells
+      ansible.builtin.lineinfile:
+        path: /etc/shells
+        line: /usr/local/bin/bash
+
+    - name: Set bash as default shell for {{ target_user }}
+      ansible.builtin.user:
+        name: "{{ target_user }}"
+        shell: /usr/local/bin/bash
+
+    - name: Set bash prompt for {{ target_user }}
+      ansible.builtin.lineinfile:
+        path: "/home/{{ target_user }}/.bashrc"
+        line: 'export PS1="\u@\h:\W\\$ "'
+        create: true
+        owner: "{{ target_user }}"
+        mode: "0644"
+
+    - name: Source .profile and .bashrc from .bash_profile (login shell)
+      ansible.builtin.lineinfile:
+        path: "/home/{{ target_user }}/.bash_profile"
+        line: "{{ item }}"
+        create: true
+        owner: "{{ target_user }}"
+        mode: "0644"
+      loop:
+        - '[ -f ~/.profile ] && . ~/.profile'
+        - '[ -f ~/.bashrc ] && . ~/.bashrc'
+
+    - name: Configure PF firewall (block all inbound except allowed ports)
+      ansible.builtin.template:
+        src: templates/pf.conf.j2
+        dest: /etc/pf.conf
+        owner: root
+        group: wheel
+        mode: "0600"
+        validate: /sbin/pfctl -nf %s
+      notify: Reload pf
+
+  handlers:
+    - name: Reload sshd
+      ansible.builtin.service:
+        name: sshd
+        state: reloaded
+
+    - name: Reload pf
+      ansible.builtin.command: /sbin/pfctl -f /etc/pf.conf
+      changed_when: true
