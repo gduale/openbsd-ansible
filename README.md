@@ -23,7 +23,7 @@ Ansible playbook that applies a basic configuration to an OpenBSD server.
 - Python 3.14 (uv can install it)
 
 **Server**
-- OpenBSD, reachable over SSH with a key, as the user and key set in `inventory.ini` (`ansible_user`, `ansible_ssh_private_key_file`).
+- The account specified by `target_user` must already accept SSH connections using the key configured in `inventory.ini` (`ansible_ssh_private_key_file`).
 - That SSH user must be in the `wheel` group, because privilege escalation uses `su`.
 - The root password, so that `su` can run.
 
@@ -35,20 +35,20 @@ uv pip install --python .venv ansible
 source .venv/bin/activate
 ```
 
-Edit `inventory.ini` if the host, user or key differs.
+Copy `inventory.ini.example` to `inventory.ini` and edit the host address and SSH key path.
 
 ## Usage
 
 ```bash
-ansible-playbook -i inventory.ini openbsd.yml -K -e target_user=<name>
+ansible-playbook -i inventory.ini openbsd.yml -K -e target_user=gui
 ```
 
-`target_user` is required: the playbook stops if it is not set. It is the user whose shell, prompt and SSH key are configured.
+Replace `gui` with your OpenBSD username. The inventory uses `target_user` for SSH. The playbook checks this account’s authorized keys and configures its shell and prompt. A missing or blank username stops the playbook before Python installation.
 
 To open more inbound ports, override `pf_allowed_tcp_ports`, keeping 22:
 
 ```bash
-ansible-playbook -i inventory.ini openbsd.yml -K -e target_user=<name> -e '{"pf_allowed_tcp_ports": [22, 80, 443]}'
+ansible-playbook -i inventory.ini openbsd.yml -K -e target_user=gui -e '{"pf_allowed_tcp_ports": [22, 80, 443]}'
 ```
 
 `-K` prompts for the root password, which `su` needs.

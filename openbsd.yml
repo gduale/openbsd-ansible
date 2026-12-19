@@ -4,6 +4,14 @@
   gather_facts: false
   become: true
   tasks:
+    - name: Require target_user (pass it with -e target_user=<name>)
+      ansible.builtin.assert:
+        that:
+          - target_user is defined
+          - target_user is string
+          - target_user | trim | length > 0
+        fail_msg: "target_user is required: run with -e target_user=<name>"
+
     - name: Install python3 if missing
       ansible.builtin.raw: test -x /usr/local/bin/python3 || pkg_add python%3
       register: py
@@ -15,13 +23,6 @@
   vars:
     pf_allowed_tcp_ports: [22]
   tasks:
-    - name: Require target_user (pass it with -e target_user=<name>)
-      ansible.builtin.assert:
-        that:
-          - target_user is defined
-          - target_user | length > 0
-        fail_msg: "target_user is required: run with -e target_user=<name>"
-
     - name: Check that {{ target_user }} has an authorized SSH key (avoid lockout)
       ansible.builtin.stat:
         path: "/home/{{ target_user }}/.ssh/authorized_keys"
